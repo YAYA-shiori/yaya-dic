@@ -270,7 +270,23 @@ IsAYALilithEXSyntax
 	_txtarray  = IARRAY
 	_txtarray ,= SPLIT(_argv[0],C_CRLF)
 
-	if (ARRAYSIZE(_txtarray) <= 1) && (RE_SEARCH(_txtarray[0],'^[^\\]*(' + AYLex_CHAR_REGEX + ')[^\\]*?[｢「：]') == 0) {
+	if (ARRAYSIZE(_txtarray) <= 1) && AYLex_IsPlainSingleLine(_txtarray[0]) {
+		0
+	}
+	else {
+		1
+	}
+}
+
+//---- 1行だけのトークが、EX記法ではない(そのままさくらスクリプトとして出す)ものかどうか ----------------
+//話者の行(「ラ：」など)と、＠で始まる設定行(＠スクリプト：など)は、1行だけでもEX記法として扱う
+//(＠の行を素通しすると「＠スクリプト：」がそのまま表示されてしまうため)
+AYLex_IsPlainSingleLine
+{
+	if RE_SEARCH(_argv[0],'^[^\\]*(' + AYLex_CHAR_REGEX + ')[^\\]*?[｢「：]') {
+		0
+	}
+	elseif RE_SEARCH(_argv[0],'^[@＠][^\\]*?[：＜]') {
 		0
 	}
 	else {
@@ -303,7 +319,7 @@ ProcessAYALilithSyntax
 		}
 	}
 
-	if (ARRAYSIZE(_txtarray) <= 1) && (RE_SEARCH(_txtarray[0],'^[^\\]*(' + AYLex_CHAR_REGEX + ')[^\\]*?[｢「：]') == 0) {
+	if (ARRAYSIZE(_txtarray) <= 1) && AYLex_IsPlainSingleLine(_txtarray[0]) {
 		_script = _txtarray[0]
 		if AYLex_SakuraScript_Wait_Insert {
 			_script = ProcessAYALilithSyntaxSub(_script,0)
