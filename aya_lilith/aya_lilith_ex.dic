@@ -124,6 +124,7 @@ OnSystemUnload.AAA_AYLEX
 	_erasevar = <<'
 	AYLex_CHAR_HEADER
 	AYLex_CHAR_REGEX
+	AYLex_DEFAULT_SURFACE
 	AYLex_SakuraScript_Wait_Insert
 	AYLex_Kakko_History
 	AYLex_SakuraScript_External_Translator
@@ -161,7 +162,7 @@ OnTranslateInternal.AAA_AYLEX
 //---- テキストのみフィルタ --------------------------------------------------------------
 AYALilithEX.TextOnlyTranslator
 {
-	_string = RE_SPLIT(_argv[0],'\\(\\|q\[.*?\]\[.*?\]|[!&8cfijmpqsn]\[.*?\]|[-*+014567bcehntuvxz]|_[ablmsuvw]\[.*?\]|__(t|[qw]\[.*?\])|_[!?+nqsV]|[sipw][0-9])')
+	_string = RE_SPLIT(_argv[0],'\\(\\|q\[.*?\]\[.*?\]|[!&8cfijmpqsn]\[.*?\]|[-*+014567bcehntuvxzC]|_[ablmsuvw]\[.*?\]|__(t|[qwv]\[.*?\])|_[!?+nqsV]|[sipw][0-9])')
 	_n = ARRAYSIZE(_string)
 	_tag = RE_GETSTR
 	_tr = ''
@@ -187,7 +188,8 @@ AYALilithEX.TextOnlyTranslatorFunc
 	_text = _argv[0]
 
 	_text = REPLACE(_text,'‥','…')
-	_text = RE_REPLACE(_text,'[（(](ユーザ.*|ゆーざ.*)[)）]',AYALilithEX.UserNameFunc)
+	//カッコの中だけを見る(.*だと「（ユーザ）さん、（ユーザ）くん」が1つにつながる)
+	_text = RE_REPLACE(_text,'[（(](?:ユーザ|ゆーざ)[^(（)）]*[)）]',AYALilithEX.UserNameFunc)
 
 	if ! _argv[1] {
 		_text = RE_REPLACEEX(_text, '([、…])(?=.)', '$1\\w5')
@@ -240,7 +242,9 @@ ProcessAYALilithSyntaxSub
 		_text = AYALilithEX.TextOnlyTranslator(_text,'AYALilithEX.TextOnlyTranslatorFunc')
 	}
 
-	while RE_SEARCH(_text,'[(（](.+?[\|｜].+?|[HＨ][0-9０-９]+)[)）]') {
+	//カッコの中身にカッコを含めない(含めると「(注)と（甲｜乙）」の「注)と（甲」が選択肢になる)。
+	//入れ子の「（甲｜（乙｜丙））」は、内側から順に選ばれる
+	while RE_SEARCH(_text,'[(（]([^(（)）]+?[\|｜][^(（)）]+?|[HＨ][0-9０-９]+)[)）]') {
 		_p = RE_GETPOS[0]
 		_l = RE_GETLEN[0]
 		_s = RE_GETSTR[1]
@@ -250,9 +254,11 @@ ProcessAYALilithSyntaxSub
 		_text = ERASE(_text,_p,_l)
 
 		_hist = ''
-		if SUBSTR(_x,0,1) == 'H' {//履歴
+		if RE_MATCH(_x,'H[0-9]+') {//履歴(「(Hello|Hi)」のようなHで始まる選択肢と区別する)
 			_histnum = TOINT(SUBSTR(_x,1,9999))
-			_hist = AYLex_Kakko_History[_histnum-1]
+			if _histnum >= 1 {
+				_hist = AYLex_Kakko_History[_histnum-1]
+			}
 		}
 		else {
 			_hist = ANY(RE_SPLIT(_s,'[|｜]'))
@@ -657,6 +663,15 @@ ProcessAYALilithSyntax
 
 											_side_change += _spat_process
 										}
+										elseif (_side == 1) && (TOINT(_talk_init_side[1]) == 0) {
+											//\1 は、このトークで初めて出てきて、サーフェスの指定がないときだけ標準表情に戻す
+											//(\1 が出てこないトークでは触らない。\1 のいないゴーストもあるため)
+											_talk_init_side[1] = 1
+											_surface = AYLex_DEFAULT_SURFACE_Func(1)
+											if _surface >= 0 {
+												_side_change += "\s[%(_surface)]"
+											}
+										}
 									}
 								}
 							}
@@ -767,17 +782,13 @@ ProcessAYALilithSyntax
 
 						_side_old = _side
 
+						//\0 は、最初の行でサーフェスの指定がなければ標準表情に戻す。
+						//\1 は、話者の行で初めて出てきたときに決める(上のヘッダの処理)
 						if _talk_init == 0 {
 							if TOINT(_talk_init_side[0]) == 0 {
 								_surface = AYLex_DEFAULT_SURFACE_Func(0)
 								if _surface >= 0 {
 									_init_script = "\0\s[%(_surface)]"
-								}
-							}
-							elseif TOINT(_talk_init_side[1]) == 0 {
-								_surface = AYLex_DEFAULT_SURFACE_Func(1)
-								if _surface >= 0 {
-									_init_script = "\1\s[%(_surface)]\0"
 								}
 							}
 						}

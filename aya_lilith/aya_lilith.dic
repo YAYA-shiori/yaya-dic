@@ -240,7 +240,10 @@ AYL_OnOffScreen
 
 	_fa = SPLIT(reference[0],C_BYTE1)
 	foreach _fa;_f {
-		_mikire_after[TOINT(_f)] = 1
+		//空(見切れているものがない)のときに、スコープ0を見切れ扱いにしない
+		if STRLEN(_f) {
+			_mikire_after[TOINT(_f)] = 1
+		}
 	}
 
 	_n = ARRAYSIZE(mikire_flag_array)
@@ -249,8 +252,12 @@ AYL_OnOffScreen
 		_n = _n2
 	}
 
+	_before = mikire_flag_array
+	//反応する前に状態を更新する(更新しないと、同じ見切れに毎回反応し、ほかのスコープの変化を拾わない)
+	mikire_flag_array = _mikire_after
+
 	for _i = 0 ; _i < _n ; _i++ {
-		if mikire_flag_array[_i] != _mikire_after[_i] {
+		if TOINT(_before[_i]) != TOINT(_mikire_after[_i]) {
 			_fname = ''
 			if _mikire_after[_i] {
 				_fname = スコープ変換調整('見切れ%(_scope)',_i)
@@ -265,11 +272,8 @@ AYL_OnOffScreen
 					return
 				}
 			}
-			return
 		}
 	}
-
-	mikire_flag_array = _mikire_after
 }
 
 AYL_OnKeyPress
@@ -374,7 +378,9 @@ OnAYLXXWriteChangeList4
 	void RE_SEARCH(GETSETTING('coreinfo.path'),'\\([^\\]+)\\ghost\\master\\')
 	_folder_name = RE_GETSTR[1]
 
-	_fullname = reference
+	//OnAYLXXWriteChangeList2 は ghostlist(…).name(ゴースト名)、ここは .sakuraname(\0 の名前)
+	_sakuraname = reference
+	_fullname = ayl_sakuraname_list
 
 	void MKDIR('var')
 
@@ -396,7 +402,7 @@ OnAYLXXWriteChangeList4
 	for _i = 0 ; _i < _n ; _i++ {
 		_gnm = ayl_gn_list[_i]
 		if STRLEN(_fullname[_i]) {
-			_gnm = "%(_fullname[_i]) (%(ayl_sakuraname_list[_i]))"
+			_gnm = "%(_fullname[_i]) (%(_sakuraname[_i]))"
 		}
 		_det = '⇒片道'
 		_class = 'one-way'
@@ -473,6 +479,8 @@ AYL_OnMinuteChange
 	if _t[5] == 0 {
 		if 現在の日 != _t[2] {
 			現在の日 = _t[2]
+			//日付変更のトークで抜ける前に、誕生日の判定を新しい日付にする
+			AYL_DateInit
 
 			_fname = 関数名付加調整("日付変更%(_t[1])月%(_t[2])日")
 			if ISFUNC(_fname) {
@@ -491,7 +499,6 @@ AYL_OnMinuteChange
 					return
 				}
 			}
-			AYL_DateInit
 		}
 
 		_fname = 関数名付加調整("時報%(_t[1])月%(_t[2])日%(_t[4])時")
@@ -636,11 +643,6 @@ AYL_OnChoiceSelect
 		EVAL(_fn)
 		return
 	}
-
-	if SUBSTR(reference[0],0,6) == '|TEST|' {
-		TOSTR(EVAL(SUBSTR(reference[0],6,10000)))
-		return
-	}
 }
 
 AYL_OnChoiceHover
@@ -655,7 +657,7 @@ AYL_OnChoiceHover
 AYL_OnAnchorSelect
 {
 	if RE_SEARCH(reference[0],'^(http|https)://') {
-		"\C\![open,browser,%(reference[0])]"
+		"\C\![open,browser,%(エスケープ(reference[0]))]"
 		return
 	}
 
@@ -711,12 +713,41 @@ AYLTimeoutCoreEx
 	}
 }
 
+//あやりりす/EX の「＠設定：タイムアウト1000「時間切れ」」で決めた関数(時間切れ)を呼ぶ。呼んだら忘れる
+//呼ぶものがなければ空
+AYLTimeoutLabelExec
+{
+	_label = TOSTR(timeout_label)
+	if STRLEN(_label) == 0 {
+		''
+		return
+	}
+	timeout_label = ''
+
+	_fn = 関数名付加調整(_label)
+	if ISFUNC(_fn) {
+		TOSTR(EVAL(_fn))
+		return
+	}
+	''
+}
+
 AYL_OnChoiceTimeout
 {
+	_r = AYLTimeoutLabelExec
+	if STRLEN(_r) {
+		_r
+		return
+	}
 	AYLTimeoutCoreEx('OnChoiceTimeout','選択肢時間切れ')
 }
 AYL_OnBalloonTimeout
 {
+	_r = AYLTimeoutLabelExec
+	if STRLEN(_r) {
+		_r
+		return
+	}
 	AYLTimeoutCoreEx('OnBalloonTimeout','バルーン時間切れ')
 }
 AYL_OnBalloonBreak
@@ -741,7 +772,8 @@ AYL_OnBalloonClose
 エスケープ
 {
 	_r = _argv[0]
-	if RE_SEARCH(_r,'["\[\]]') {
+	//カンマも引数の区切りになるので囲む
+	if RE_SEARCH(_r,'[",\[\]]') {
 		'"' + REPLACE(_r,'"','""') + '"'
 	}
 	else {
@@ -1173,15 +1205,15 @@ GetMonthSlot
 		'正月'
 		return
 	}
-	if _月 == 12 && _日 == 24 {//正月は特別
+	if _月 == 12 && _日 == 24 {//クリスマス
 		'クリスマス'
 		return
 	}
-	if _月 == 12 && _日 == 25 {//正月は特別
+	if _月 == 12 && _日 == 25 {//クリスマス
 		'クリスマス'
 		return
 	}
-	if _月 == 12 && _日 <= 31 || _日 >= 26 {//正月は特別
+	if _月 == 12 && _日 >= 26 {//年末(以前は && と || の優先順位で、12月の全日と、毎月26日以降が年末になっていた)
 		'年末'
 		return
 	}
@@ -1819,7 +1851,7 @@ AYL_OnClose
 
 MouseEventTimeReset
 {
-	最終マウスイベント分 = systemuptime / 1000
+	最終マウスイベント分 = systemuptime / 60 //systemuptime は秒
 }
 
 //---- OnMouseMoveイベント --------------------------------------------------------------
@@ -1896,8 +1928,14 @@ MouseEventExec
 		_colname = _argv[1]
 	}
 
-	_col_id = MouseEventExecFromEventName(_head)
+	//連続回数を数えるイベントか(「右クリック」なども数えるよう、ボタンの接頭辞を付ける前の名前で見る)。
+	//数えないイベント(-1)では配列に触らない(負の添字で書き込むと、要素が増えてしまう)
+	_col_id = MouseEventExecFromEventName(_argv[0])
 	if _col_id >= 0 {
+		//スコープごとに10、ボタン(左0・右1・中2)ごとに3ずつずらす
+		if _m >= 1 && _m <= 2 {
+			_col_id += _m * 3
+		}
 		_col_id += TOINT(reference[3])*10
 		if ((GETTICKCOUNT - mouseevent_time[_col_id]) < 3000) && (mouseevent_colname[_col_id] == _colname) {
 			mouseevent_count[_col_id] += 1
@@ -1906,10 +1944,12 @@ MouseEventExec
 			mouseevent_colname[_col_id] = _colname
 			mouseevent_count[_col_id] = 1
 		}
+		マウスイベント連続回数 = mouseevent_count[_col_id]
+		mouseevent_time[_col_id] = GETTICKCOUNT
 	}
-
-	マウスイベント連続回数 = mouseevent_count[_col_id]
-	mouseevent_time[_col_id] = GETTICKCOUNT
+	else {
+		マウスイベント連続回数 = 1
+	}
 
 	_result = -1
 	if 'talking' _in_ status {
@@ -2346,7 +2386,7 @@ AYL_OnNotifyUserInfo : void
 {
 	if username == '' {
 		if 情報_ユーザー名 == '' {
-			username = 名前入力初期
+			username = 名前入力初期WRAP
 		}
 		else {
 			username = 情報_ユーザー名
@@ -2476,14 +2516,20 @@ AYL_On_tooltip
 {
 	_r3 = TOINT(reference[3])
 
+	//両方あるときにどちらかがランダムに選ばれないよう、当たり判定ごとのものを先に使う
 	_f = 関数名付加調整('シェルツールチップ' + TOSTR(_r3) + reference[4],_r3)
 	if ISFUNC(_f) {
-		EVAL(_f)
+		_v = TOSTR(EVAL(_f))
+		if STRLEN(_v) {
+			_v
+			return
+		}
 	}
 
 	_f = 関数名付加調整('On_tooltip',_r3)
 	if ISFUNC(_f) {
 		EVAL(_f)
+		return
 	}
 }
 
@@ -2835,8 +2881,12 @@ AYL_OnCommunicate
 				return
 			}
 			elseif reference[2] == 'JPRadish' {//大根コミュニケート(受信)
-				'＊' + TranslateSystemChar(reference[0]) + '大根コミュニケート(reference[3,100])'
-				return
+				//関数を呼ぶ(以前は呼び出しの文字列をそのまま返していた)
+				_fname = '＊' + TranslateSystemChar(reference[0]) + '大根コミュニケート'
+				if ISFUNC(_fname) {
+					EVAL(_fname + '(reference[3,100])')
+					return
+				}
 			}
 		}
 	}
@@ -2901,9 +2951,9 @@ AYF_ComSyntaxToAyaSyntaxEval
 {
 	_str = _argv[0]
 
-	//ヘッダを消す
-	_str = REPLACE(_str,_argv[1],'')
+	//ヘッダを消す(＊つきを先に消す。逆だと「＊」だけが残って、最初の条件が一致しなくなる)
 	_str = REPLACE(_str,'＊' + _argv[1],'')
+	_str = REPLACE(_str,_argv[1],'')
 
 	_result_and = 0
 	_arr_and = SPLIT(_str,'＆')
